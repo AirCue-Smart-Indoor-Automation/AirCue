@@ -1,0 +1,31 @@
+# AirCue classroom assistant: appliances reachable over the device's radio transmitter.
+# radio_code values and the frame layout below are PLACEHOLDERS. Replace them with the codes and
+# protocol of the real receivers once the hardware is chosen.
+classroom:
+  name: "Classroom 1"
+
+radio:
+  transport: simulated        # simulated | serial (UART bridge to the 433 MHz transmitter)
+  port: "/dev/ttyUSB0"        # serial only (COM3 on Windows)
+  baud: 9600
+  frame: "{code}{action}{value:03d}\n"
+  action_codes:
+    on: "1"
+    off: "0"
+    open: "O"
+    close: "C"
+    set: "S"
+
+sensors:
+  db: results/sensors.db      # local SQLite history (DHT11 temp/humidity + MQ135 gas) from the ESP32
+  # ESP32 sends one JSON line per sample over UART, e.g. {"t": 27.1, "h": 55, "gas": 812}
+
+devices:
+  - {device_id: ac_1,         kind: ac,        room: "Classroom 1", radio_code: "A01"}
+  - {device_id: fan_1,        kind: fan,       room: "Classroom 1", radio_code: "F01"}
+  - {device_id: curtain_1,    kind: curtain,   room: "Classroom 1", radio_code: "K01"}
+  - {device_id: window_1,     kind: window,    room: "Classroom 1", radio_code: "W01"}
+  - {device_id: purifier_1,   kind: purifier,  room: "Classroom 1", radio_code: "P01"}
+  - {device_id: freshener_1,  kind: freshener, room: "Classroom 1", radio_code: "R01"}
+  - {device_id: sprinkler_1,  kind: sprinkler, room: "Classroom 1", radio_code: "S01"}
+  - {device_id: light_1,      kind: light,     room: "Classroom 1", radio_code: "L01"}

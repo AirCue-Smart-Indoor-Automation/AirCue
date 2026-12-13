@@ -65,3 +65,8 @@ firmware/esp32/.pio/
 # OS files
 .DS_Store
 Thumbs.db
+
+# assistant runtime data
+results/sensors.db
+results/assistant_audit.jsonl
+configs/assistant_persona.json

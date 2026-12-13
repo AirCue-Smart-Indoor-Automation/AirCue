@@ -72,6 +72,104 @@ app.add_typer(tts_app, name="tts")
 app.add_typer(voice_app, name="voice")
 app.add_typer(agent_app, name="agent")
 
+assistant_app = typer.Typer(help="Offline classroom assistant: voice/app control of radio appliances")
+app.add_typer(assistant_app, name="assistant")
+
+
+@assistant_app.command("say")
+def assistant_say(
+    text: str = typer.Argument(..., help="What the user says, e.g. 'hey aircue turn on the fan'"),
+    config: Path = typer.Option(Path("configs/assistant.yaml"), help="Assistant config"),
+    aqi_level: int = typer.Option(0, help="Outdoor AQI level (0-5); 2+ blocks opening windows"),
+    source: str = typer.Option("voice", help="voice or app"),
+) -> None:
+    """Run one command through the agent (simulated radio unless configured otherwise)."""
+    from aircue.assistant import build_agent
+
+    agent = build_agent(config)
+    agent.update_outdoor(aqi_level)
+    if source == "voice":
+        reply, _ = agent.listen(text.encode("utf-8"), _text_stt())
+    else:
+        reply = agent.handle_text(text, source=source)
+    Console().print(f"[bold]{reply.status}[/bold]: {reply.text}")
+    if reply.frame:
+        Console().print(f"radio frame: {reply.frame!r}")
+
+
+def _text_stt():  # noqa: ANN202
+    from aircue.assistant.agent import TextSTT
+
+    return TextSTT()
+
+
+@assistant_app.command("devices")
+def assistant_devices(config: Path = typer.Option(Path("configs/assistant.yaml"))) -> None:
+    """List configured appliances and their radio codes."""
+    from aircue.assistant import build_agent
+
+    for row in build_agent(config).registry.snapshot():
+        Console().print(f"{row['device_id']:<14}{row['kind']:<10}{row['room']:<14}code={row['radio_code']}")
+
+
+@assistant_app.command("serve-ble")
+def assistant_serve_ble(
+    config: Path = typer.Option(Path("configs/assistant.yaml")),
+    mtu: int = typer.Option(185, help="ATT MTU to assume for reply chunking"),
+    sensor_port: str = typer.Option("", help="ESP32 serial port (e.g. /dev/ttyUSB1); also records sensors and runs comfort goals"),
+    sensor_baud: int = typer.Option(115200),
+) -> None:
+    """Advertise over Bluetooth LE for the phone app. Needs `pip install bless` and a BlueZ device."""
+    import threading
+
+    from aircue.assistant import build_agent
+    from aircue.assistant.ble_server import serve_ble
+    from aircue.assistant.runtime import Runtime, run_serial
+    from aircue.assistant.service import AssistantService
+
+    agent = build_agent(config)
+    if sensor_port:
+        stop = threading.Event()
+        runtime = Runtime(agent)
+        threading.Thread(
+            target=run_serial, args=(sensor_port, sensor_baud, runtime, stop.is_set), daemon=True
+        ).start()
+    asyncio.run(serve_ble(AssistantService(agent), agent.persona.name, mtu))
+
+
+@assistant_app.command("sim-sensors")
+def assistant_sim_sensors(
+    config: Path = typer.Option(Path("configs/assistant.yaml")),
+    hours: int = typer.Option(24, help="Hours of synthetic history to generate"),
+    seed: int = typer.Option(1),
+) -> None:
+    """Fill the sensor database with synthetic DHT11/MQ135 data (demo and testing only)."""
+    import math
+    import random
+    from datetime import UTC, datetime, timedelta
+
+    from aircue.assistant import build_agent
+    from aircue.assistant.sensors import Reading
+
+    rng = random.Random(seed)
+    store = build_agent(config).comfort.store
+    now = datetime.now(UTC)
+    for i in range(hours * 12):  # one sample every 5 minutes
+        ts = now - timedelta(minutes=5 * (hours * 12 - i))
+        h = (ts.hour + 5.5) % 24  # rough local hour
+        temp = round(27 + 4 * math.sin((h - 9) / 24 * 2 * math.pi) + rng.uniform(-0.5, 0.5))
+        gas = int(600 + (250 if 9 <= h <= 15 else 0) + rng.uniform(-40, 40))
+        store.record(Reading(ts, float(temp), round(55 + rng.uniform(-5, 5)), gas))
+    Console().print(f"{store.count()} readings in the sensor database")
+
+
+@assistant_app.command("sensors")
+def assistant_sensors(config: Path = typer.Option(Path("configs/assistant.yaml"))) -> None:
+    """Print the latest readings, trends and room baseline."""
+    from aircue.assistant import build_agent
+
+    Console().print_json(json.dumps(build_agent(config).comfort.store.summary()))
+
 
 def _enrich_dataframe_with_weather(df: pd.DataFrame, console: Console) -> pd.DataFrame:
     """Fetch Open-Meteo Archive + Forecast weather per location and attach to df."""
